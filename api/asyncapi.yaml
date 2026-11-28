@@ -1,0 +1,209 @@
+asyncapi: 2.6.0
+info:
+  title: edu-access-platform-events
+  version: 1.0.0
+  description: Спецификация асинхронных событий Apache Kafka для автоматизированной системы управления правами пользователей образовательного портала.
+servers:
+  kafka-cluster:
+    url: kafka-broker:9092
+    protocol: kafka
+    description: Кластер событий Apache Kafka (репликация RF=3, партиционирование по ключу сущности)
+channels:
+  identity.events:
+    description: "События жизненного цикла учётных записей и оргструктуры (ключ партиционирования: userId). Издатель: identity-directory-service. Подписчики: permission-grant-service, access-request-service, audit-notification-service."
+    publish:
+      summary: Публикация событий изменения статуса пользователя (user.enrolled, user.group.changed, user.expelled)
+      message:
+        $ref: "#/components/messages/UserExpelledMessage"
+  policy.events:
+    description: "События изменения ролевой модели и разрешений (ключ партиционирования: roleId). Издатель: role-policy-service. Подписчики: permission-grant-service, audit-notification-service."
+    publish:
+      summary: Публикация событий изменения состава разрешений роли (role.permissions.updated, role.deprecated)
+      message:
+        $ref: "#/components/messages/RolePermissionsUpdatedMessage"
+  access-requests.events:
+    description: "События жизненного цикла заявок на доступ (ключ партиционирования: requestId). Издатель: access-request-service. Подписчики: audit-notification-service."
+    publish:
+      summary: Публикация событий заявки (access.request.submitted, access.request.approved, access.request.rejected, access.request.failed)
+      message:
+        $ref: "#/components/messages/AccessRequestFailedMessage"
+  grants.events:
+    description: "События выдачи и отзыва действующих прав доступа (ключ партиционирования: userId). Издатель: permission-grant-service. Подписчики: access-request-service, audit-notification-service."
+    publish:
+      summary: Публикация событий грантов (grant.provisioned, grant.provisioning.failed, grant.revoked)
+      message:
+        $ref: "#/components/messages/GrantProvisionedMessage"
+components:
+  messages:
+    UserExpelledMessage:
+      name: user.expelled
+      title: Пользователь отчислен или уволен
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/UserExpelledEvent"
+    RolePermissionsUpdatedMessage:
+      name: role.permissions.updated
+      title: Состав разрешений роли изменён
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/RolePermissionsUpdatedEvent"
+    AccessRequestFailedMessage:
+      name: access.request.failed
+      title: Ошибка активации прав по заявке (компенсация Саги)
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/AccessRequestFailedEvent"
+    GrantProvisionedMessage:
+      name: grant.provisioned
+      title: Право доступа успешно активировано
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/GrantProvisionedEvent"
+  schemas:
+    EventHeaderFields:
+      type: object
+      required:
+        - eventId
+        - eventType
+        - schemaVersion
+        - occurredAt
+        - correlationId
+        - producer
+      properties:
+        eventId:
+          type: string
+          format: uuid
+        eventType:
+          type: string
+        schemaVersion:
+          type: integer
+          example: 1
+        occurredAt:
+          type: string
+          format: date-time
+        correlationId:
+          type: string
+          format: uuid
+        producer:
+          type: string
+    UserExpelledEvent:
+      allOf:
+        - $ref: "#/components/schemas/EventHeaderFields"
+        - type: object
+          required:
+            - payload
+          properties:
+            payload:
+              type: object
+              required:
+                - userId
+                - previousStatus
+                - newStatus
+                - orderNumber
+                - effectiveAt
+              properties:
+                userId:
+                  type: string
+                  format: uuid
+                previousStatus:
+                  type: string
+                  example: ACTIVE
+                newStatus:
+                  type: string
+                  example: EXPELLED
+                orderNumber:
+                  type: string
+                  example: ПР-2026-1142
+                effectiveAt:
+                  type: string
+                  format: date-time
+    RolePermissionsUpdatedEvent:
+      allOf:
+        - $ref: "#/components/schemas/EventHeaderFields"
+        - type: object
+          required:
+            - payload
+          properties:
+            payload:
+              type: object
+              required:
+                - roleId
+                - roleCode
+                - updatedPermissions
+              properties:
+                roleId:
+                  type: string
+                  format: uuid
+                roleCode:
+                  type: string
+                  example: COURSE_ASSISTANT
+                updatedPermissions:
+                  type: array
+                  items:
+                    type: string
+    AccessRequestFailedEvent:
+      allOf:
+        - $ref: "#/components/schemas/EventHeaderFields"
+        - type: object
+          required:
+            - payload
+          properties:
+            payload:
+              type: object
+              required:
+                - requestId
+                - targetUserId
+                - roleId
+                - failureCode
+                - failureDetail
+              properties:
+                requestId:
+                  type: string
+                  format: uuid
+                targetUserId:
+                  type: string
+                  format: uuid
+                roleId:
+                  type: string
+                  format: uuid
+                failureCode:
+                  type: string
+                  example: SOD_CONFLICT
+                failureDetail:
+                  type: string
+                  example: "Конфликт взаимоисключающих ролей: STUDENT и COURSE_ASSISTANT"
+    GrantProvisionedEvent:
+      allOf:
+        - $ref: "#/components/schemas/EventHeaderFields"
+        - type: object
+          required:
+            - payload
+          properties:
+            payload:
+              type: object
+              required:
+                - grantId
+                - sourceRequestId
+                - userId
+                - roleId
+                - resourceScope
+                - expiresAt
+              properties:
+                grantId:
+                  type: string
+                  format: uuid
+                sourceRequestId:
+                  type: string
+                  format: uuid
+                userId:
+                  type: string
+                  format: uuid
+                roleId:
+                  type: string
+                  format: uuid
+                resourceScope:
+                  type: string
+                  example: lms:course:cs-402
+                expiresAt:
+                  type: string
+                  format: date-time

@@ -1,0 +1,629 @@
+openapi: 3.1.0
+info:
+  title: identity-directory-service
+  version: 1.0.0
+  description: Микросервис реестра учётных записей участников образовательного процесса и организационной структуры вуза (институты, кафедры, учебные группы). Источник истины о статусах зачисления/отчисления.
+servers:
+  - url: https://api.edu-portal.ru
+    description: Внешний доступ через Kong API Gateway
+  - url: http://identity-directory-service:8080
+    description: Внутренняя сеть кластера
+tags:
+  - name: public
+    description: Внешние эндпоинты для веб-портала (через API Gateway)
+  - name: internal
+    description: Внутренние межсервисные эндпоинты (недоступны снаружи)
+paths:
+  /api/v1/users:
+    get:
+      tags:
+        - public
+      summary: Получить список пользователей образовательного портала с фильтрацией и пагинацией
+      operationId: listUsers
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/SizeParam"
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/AcademicStatus"
+        - name: orgUnitId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: search
+          in: query
+          required: false
+          description: Поиск по ФИО или корпоративному email
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Постраничный список пользователей
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserPageResponse"
+              example:
+                items:
+                  - userId: 11111111-1111-4111-8111-111111111111
+                    fullName: Соколов Артём Андреевич
+                    email: a.sokolov@edu-portal.ru
+                    category: STUDENT
+                    status: ACTIVE
+                    orgUnitId: 22222222-2222-4222-8222-222222222222
+                    orgUnitName: Институт компьютерных технологий и информационной безопасности
+                    groupCodes:
+                      - КТбо4-8
+                meta:
+                  page: 0
+                  size: 20
+                  totalElements: 1
+                  totalPages: 1
+        "400":
+          description: Некорректные параметры запроса
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/bad-request
+                title: Некорректные параметры запроса
+                status: 400
+                detail: Некорректный формат входных параметров
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "401":
+          description: Пользователь не аутентифицирован
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/unauthorized
+                title: Пользователь не аутентифицирован
+                status: 401
+                detail: Отсутствует или недействителен JWT-токен
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "403":
+          description: Недостаточно прав для выполнения операции
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/forbidden
+                title: Недостаточно прав для выполнения операции
+                status: 403
+                detail: Текущая роль пользователя не разрешает данное действие
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "500":
+          description: Внутренняя ошибка сервера
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/internal-error
+                title: Внутренняя ошибка сервера
+                status: 500
+                detail: Непредвиденная внутренняя ошибка микросервиса
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+  /api/v1/users/{userId}:
+    get:
+      tags:
+        - public
+      summary: Получить карточку пользователя по идентификатору
+      operationId: getUserById
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Данные профиля пользователя
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfile"
+              example:
+                userId: 11111111-1111-4111-8111-111111111111
+                fullName: Соколов Артём Андреевич
+                email: a.sokolov@edu-portal.ru
+                category: STUDENT
+                status: ACTIVE
+                orgUnitId: 22222222-2222-4222-8222-222222222222
+                orgUnitName: Институт компьютерных технологий и информационной безопасности
+                groupCodes:
+                  - КТбо4-8
+        "401":
+          description: Пользователь не аутентифицирован
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/unauthorized
+                title: Пользователь не аутентифицирован
+                status: 401
+                detail: Отсутствует или недействителен JWT-токен
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "403":
+          description: Недостаточно прав для выполнения операции
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/forbidden
+                title: Недостаточно прав для выполнения операции
+                status: 403
+                detail: Текущая роль пользователя не разрешает данное действие
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "404":
+          description: Запрашиваемый ресурс не найден
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/not-found
+                title: Запрашиваемый ресурс не найден
+                status: 404
+                detail: Сущность с указанным идентификатором не существует
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "500":
+          description: Внутренняя ошибка сервера
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/internal-error
+                title: Внутренняя ошибка сервера
+                status: 500
+                detail: Непредвиденная внутренняя ошибка микросервиса
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+  /api/v1/users/{userId}/status:
+    patch:
+      tags:
+        - public
+      summary: Изменить академический/кадровый статус пользователя (зачислен, академотпуск, отчислен)
+      description: При переводе в статус EXPELLED публикует событие user.expelled в топик identity.events для каскадного отзыва прав.
+      operationId: updateUserStatus
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateUserStatusRequest"
+            example:
+              status: EXPELLED
+              orderNumber: ПР-2026-1142
+              reason: Отчисление по собственному желанию
+      responses:
+        "200":
+          description: Статус пользователя обновлён
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfile"
+        "400":
+          description: Некорректные параметры запроса
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/bad-request
+                title: Некорректные параметры запроса
+                status: 400
+                detail: Некорректный формат входных параметров
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "401":
+          description: Пользователь не аутентифицирован
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/unauthorized
+                title: Пользователь не аутентифицирован
+                status: 401
+                detail: Отсутствует или недействителен JWT-токен
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "403":
+          description: Недостаточно прав для выполнения операции
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/forbidden
+                title: Недостаточно прав для выполнения операции
+                status: 403
+                detail: Текущая роль пользователя не разрешает данное действие
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "404":
+          description: Запрашиваемый ресурс не найден
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/not-found
+                title: Запрашиваемый ресурс не найден
+                status: 404
+                detail: Сущность с указанным идентификатором не существует
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "409":
+          description: Конфликт состояния или нарушение бизнес-ограничений
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/conflict
+                title: Конфликт состояния или нарушение бизнес-ограничений
+                status: 409
+                detail: Операция противоречит текущему состоянию сущности или правилам SoD
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "500":
+          description: Внутренняя ошибка сервера
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/internal-error
+                title: Внутренняя ошибка сервера
+                status: 500
+                detail: Непредвиденная внутренняя ошибка микросервиса
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+  /internal/v1/users/{userId}/context:
+    get:
+      tags:
+        - internal
+      summary: Получить полный организационный контекст пользователя для проверки политик доступа
+      description: Внутренний эндпоинт для access-request-service и permission-grant-service.
+      operationId: getInternalUserContext
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      responses:
+        "200":
+          description: Актуальный организационный контекст пользователя
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserAccessContext"
+              example:
+                userId: 11111111-1111-4111-8111-111111111111
+                status: ACTIVE
+                category: STUDENT
+                orgUnitId: 22222222-2222-4222-8222-222222222222
+                departmentCode: MOPEVM
+                courseYear: 4
+                groupIds:
+                  - 33333333-3333-4333-8333-333333333333
+                groupCodes:
+                  - КТбо4-8
+        "404":
+          description: Запрашиваемый ресурс не найден
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/not-found
+                title: Запрашиваемый ресурс не найден
+                status: 404
+                detail: Сущность с указанным идентификатором не существует
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "500":
+          description: Внутренняя ошибка сервера
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/internal-error
+                title: Внутренняя ошибка сервера
+                status: 500
+                detail: Непредвиденная внутренняя ошибка микросервиса
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+components:
+  parameters:
+    PageParam:
+      name: page
+      in: query
+      description: Номер страницы (начиная с 0)
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    SizeParam:
+      name: size
+      in: query
+      description: Количество элементов на странице
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      description: Уникальный ключ идемпотентности (UUID v4) для безопасного повтора мутирующего запроса
+      required: true
+      schema:
+        type: string
+        format: uuid
+    CorrelationIdHeader:
+      name: X-Correlation-Id
+      in: header
+      description: Сквозной идентификатор трассировки запроса между микросервисами
+      required: false
+      schema:
+        type: string
+        format: uuid
+  schemas:
+    ProblemDetail:
+      type: object
+      description: Единый формат описания ошибок (RFC 9457 / Problem Details for HTTP APIs)
+      required:
+        - type
+        - title
+        - status
+        - detail
+      properties:
+        type:
+          type: string
+          format: uri
+          example: https://api.edu-portal.ru/errors/validation-error
+        title:
+          type: string
+          example: Ошибка валидации входных данных
+        status:
+          type: integer
+          example: 400
+        detail:
+          type: string
+          example: Поле userId должно быть корректным UUID
+        instance:
+          type: string
+          example: /api/v1/access-requests
+        traceId:
+          type: string
+          format: uuid
+          example: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        errors:
+          type: array
+          description: Детализация ошибок по конкретным полям (опционально)
+          items:
+            type: object
+            required:
+              - field
+              - message
+            properties:
+              field:
+                type: string
+                example: roleId
+              message:
+                type: string
+                example: Роль не найдена или помечена как устаревшая
+    PageMeta:
+      type: object
+      required:
+        - page
+        - size
+        - totalElements
+        - totalPages
+      properties:
+        page:
+          type: integer
+          minimum: 0
+          example: 0
+        size:
+          type: integer
+          minimum: 1
+          maximum: 100
+          example: 20
+        totalElements:
+          type: integer
+          minimum: 0
+          example: 142
+        totalPages:
+          type: integer
+          minimum: 0
+          example: 8
+    DomainEventEnvelope:
+      type: object
+      description: Стандартная обёртка асинхронного доменного события в Apache Kafka
+      required:
+        - eventId
+        - eventType
+        - schemaVersion
+        - occurredAt
+        - correlationId
+        - producer
+        - payload
+      properties:
+        eventId:
+          type: string
+          format: uuid
+          example: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
+        eventType:
+          type: string
+          example: grant.provisioned
+        schemaVersion:
+          type: integer
+          example: 1
+        occurredAt:
+          type: string
+          format: date-time
+          example: 2026-11-28T10:15:30Z
+        correlationId:
+          type: string
+          format: uuid
+          example: 3a7f1c8e-92b4-4d6e-a1f0-8c5e2b9d4a11
+        producer:
+          type: string
+          example: permission-grant-service
+        payload:
+          type: object
+          additionalProperties: true
+    AcademicStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - ACADEMIC_LEAVE
+        - SUSPENDED
+        - EXPELLED
+      description: Текущий статус участника образовательного процесса
+    UserCategory:
+      type: string
+      enum:
+        - STUDENT
+        - TEACHER
+        - METHODIST
+        - DEAN_STAFF
+        - SYSTEM_ADMIN
+      description: Категория учётной записи
+    UserProfile:
+      type: object
+      required:
+        - userId
+        - fullName
+        - email
+        - category
+        - status
+        - orgUnitId
+      properties:
+        userId:
+          type: string
+          format: uuid
+        fullName:
+          type: string
+        email:
+          type: string
+          format: email
+        category:
+          $ref: "#/components/schemas/UserCategory"
+        status:
+          $ref: "#/components/schemas/AcademicStatus"
+        orgUnitId:
+          type: string
+          format: uuid
+        orgUnitName:
+          type: string
+        groupCodes:
+          type: array
+          items:
+            type: string
+    UserPageResponse:
+      type: object
+      required:
+        - items
+        - meta
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/UserProfile"
+        meta:
+          $ref: "#/components/schemas/PageMeta"
+    UpdateUserStatusRequest:
+      type: object
+      required:
+        - status
+        - orderNumber
+      properties:
+        status:
+          $ref: "#/components/schemas/AcademicStatus"
+        orderNumber:
+          type: string
+          minLength: 2
+          maxLength: 64
+        reason:
+          type: string
+          maxLength: 500
+    UserAccessContext:
+      type: object
+      required:
+        - userId
+        - status
+        - category
+        - orgUnitId
+        - groupIds
+      properties:
+        userId:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/AcademicStatus"
+        category:
+          $ref: "#/components/schemas/UserCategory"
+        orgUnitId:
+          type: string
+          format: uuid
+        departmentCode:
+          type: string
+        courseYear:
+          type: integer
+          minimum: 1
+          maximum: 6
+        groupIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        groupCodes:
+          type: array
+          items:
+            type: string
+    UserExpelledEventPayload:
+      type: object
+      description: "Полезная нагрузка события user.expelled (топик identity.events, ключ: userId)"
+      required:
+        - userId
+        - previousStatus
+        - newStatus
+        - orderNumber
+        - effectiveAt
+      properties:
+        userId:
+          type: string
+          format: uuid
+        previousStatus:
+          $ref: "#/components/schemas/AcademicStatus"
+        newStatus:
+          type: string
+          enum:
+            - EXPELLED
+        orderNumber:
+          type: string
+        effectiveAt:
+          type: string
+          format: date-time

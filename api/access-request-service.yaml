@@ -1,0 +1,687 @@
+openapi: 3.1.0
+info:
+  title: access-request-service
+  version: 1.0.0
+  description: Микросервис заявок на получение/продление повышенных прав доступа и оркестратор распределённой Саги выдачи прав.
+servers:
+  - url: https://api.edu-portal.ru
+    description: Внешний доступ через Kong API Gateway
+  - url: http://access-request-service:8080
+    description: Внутренняя сеть кластера
+tags:
+  - name: public
+    description: Внешние эндпоинты подачи и согласования заявок на доступ
+paths:
+  /api/v1/access-requests:
+    post:
+      tags:
+        - public
+      summary: Создать заявку на предоставление прав доступа к ресурсу портала
+      operationId: createAccessRequest
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAccessRequest"
+            example:
+              targetUserId: 11111111-1111-4111-8111-111111111111
+              roleId: 44444444-4444-4444-8444-444444444444
+              resourceScope: lms:course:cs-402
+              durationDays: 90
+              justification: Назначение ассистентом преподавателя для проверки лабораторных работ по курсу БД
+      responses:
+        "201":
+          description: Заявка создана и направлена на согласование
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessRequest"
+              example:
+                requestId: 77777777-7777-4777-8777-777777777777
+                targetUserId: 11111111-1111-4111-8111-111111111111
+                roleId: 44444444-4444-4444-8444-444444444444
+                resourceScope: lms:course:cs-402
+                durationDays: 90
+                status: PENDING_APPROVAL
+                createdAt: 2026-11-28T10:00:00Z
+        "400":
+          description: Некорректные параметры запроса
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/bad-request
+                title: Некорректные параметры запроса
+                status: 400
+                detail: Некорректный формат входных параметров
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "401":
+          description: Пользователь не аутентифицирован
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/unauthorized
+                title: Пользователь не аутентифицирован
+                status: 401
+                detail: Отсутствует или недействителен JWT-токен
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "403":
+          description: Недостаточно прав для выполнения операции
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/forbidden
+                title: Недостаточно прав для выполнения операции
+                status: 403
+                detail: Текущая роль пользователя не разрешает данное действие
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "404":
+          description: Запрашиваемый ресурс не найден
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/not-found
+                title: Запрашиваемый ресурс не найден
+                status: 404
+                detail: Сущность с указанным идентификатором не существует
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "409":
+          description: Конфликт состояния или нарушение бизнес-ограничений
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/conflict
+                title: Конфликт состояния или нарушение бизнес-ограничений
+                status: 409
+                detail: Операция противоречит текущему состоянию сущности или правилам SoD
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "422":
+          description: Семантическая ошибка бизнес-логики
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/unprocessable-entity
+                title: Семантическая ошибка бизнес-логики
+                status: 422
+                detail: Переданные данные не прошли проверку бизнес-правил
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "500":
+          description: Внутренняя ошибка сервера
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/internal-error
+                title: Внутренняя ошибка сервера
+                status: 500
+                detail: Непредвиденная внутренняя ошибка микросервиса
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+    get:
+      tags:
+        - public
+      summary: Получить список заявок на доступ с фильтрацией по статусу и пользователю
+      operationId: listAccessRequests
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/SizeParam"
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/RequestStatus"
+        - name: targetUserId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Постраничный список заявок
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessRequestPageResponse"
+        "400":
+          description: Некорректные параметры запроса
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/bad-request
+                title: Некорректные параметры запроса
+                status: 400
+                detail: Некорректный формат входных параметров
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "401":
+          description: Пользователь не аутентифицирован
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/unauthorized
+                title: Пользователь не аутентифицирован
+                status: 401
+                detail: Отсутствует или недействителен JWT-токен
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "403":
+          description: Недостаточно прав для выполнения операции
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/forbidden
+                title: Недостаточно прав для выполнения операции
+                status: 403
+                detail: Текущая роль пользователя не разрешает данное действие
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "500":
+          description: Внутренняя ошибка сервера
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/internal-error
+                title: Внутренняя ошибка сервера
+                status: 500
+                detail: Непредвиденная внутренняя ошибка микросервиса
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+  /api/v1/access-requests/{requestId}/approve:
+    post:
+      tags:
+        - public
+      summary: Согласовать заявку и запустить Сагу активации прав в permission-grant-service
+      operationId: approveAccessRequest
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApprovalDecisionRequest"
+            example:
+              comment: Согласовано заведующим кафедрой на осенний семестр
+      responses:
+        "202":
+          description: Согласование зафиксировано, запущена активация прав (Сага)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessRequest"
+              example:
+                requestId: 77777777-7777-4777-8777-777777777777
+                targetUserId: 11111111-1111-4111-8111-111111111111
+                roleId: 44444444-4444-4444-8444-444444444444
+                resourceScope: lms:course:cs-402
+                durationDays: 90
+                status: PROVISIONING
+                createdAt: 2026-11-28T10:00:00Z
+        "400":
+          description: Некорректные параметры запроса
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/bad-request
+                title: Некорректные параметры запроса
+                status: 400
+                detail: Некорректный формат входных параметров
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "401":
+          description: Пользователь не аутентифицирован
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/unauthorized
+                title: Пользователь не аутентифицирован
+                status: 401
+                detail: Отсутствует или недействителен JWT-токен
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "403":
+          description: Недостаточно прав для выполнения операции
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/forbidden
+                title: Недостаточно прав для выполнения операции
+                status: 403
+                detail: Текущая роль пользователя не разрешает данное действие
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "404":
+          description: Запрашиваемый ресурс не найден
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/not-found
+                title: Запрашиваемый ресурс не найден
+                status: 404
+                detail: Сущность с указанным идентификатором не существует
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "409":
+          description: Конфликт состояния или нарушение бизнес-ограничений
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/conflict
+                title: Конфликт состояния или нарушение бизнес-ограничений
+                status: 409
+                detail: Операция противоречит текущему состоянию сущности или правилам SoD
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "422":
+          description: Семантическая ошибка бизнес-логики
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/unprocessable-entity
+                title: Семантическая ошибка бизнес-логики
+                status: 422
+                detail: Переданные данные не прошли проверку бизнес-правил
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "500":
+          description: Внутренняя ошибка сервера
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/internal-error
+                title: Внутренняя ошибка сервера
+                status: 500
+                detail: Непредвиденная внутренняя ошибка микросервиса
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+  /api/v1/access-requests/{requestId}/reject:
+    post:
+      tags:
+        - public
+      summary: Отклонить заявку на доступ
+      operationId: rejectAccessRequest
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApprovalDecisionRequest"
+            example:
+              comment: Недостаточное обоснование для доступа к модулю экзаменационных ведомостей
+      responses:
+        "200":
+          description: Заявка отклонена
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessRequest"
+        "400":
+          description: Некорректные параметры запроса
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/bad-request
+                title: Некорректные параметры запроса
+                status: 400
+                detail: Некорректный формат входных параметров
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "401":
+          description: Пользователь не аутентифицирован
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/unauthorized
+                title: Пользователь не аутентифицирован
+                status: 401
+                detail: Отсутствует или недействителен JWT-токен
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "403":
+          description: Недостаточно прав для выполнения операции
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/forbidden
+                title: Недостаточно прав для выполнения операции
+                status: 403
+                detail: Текущая роль пользователя не разрешает данное действие
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "404":
+          description: Запрашиваемый ресурс не найден
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/not-found
+                title: Запрашиваемый ресурс не найден
+                status: 404
+                detail: Сущность с указанным идентификатором не существует
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "409":
+          description: Конфликт состояния или нарушение бизнес-ограничений
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/conflict
+                title: Конфликт состояния или нарушение бизнес-ограничений
+                status: 409
+                detail: Операция противоречит текущему состоянию сущности или правилам SoD
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "500":
+          description: Внутренняя ошибка сервера
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/internal-error
+                title: Внутренняя ошибка сервера
+                status: 500
+                detail: Непредвиденная внутренняя ошибка микросервиса
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+components:
+  parameters:
+    PageParam:
+      name: page
+      in: query
+      description: Номер страницы (начиная с 0)
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    SizeParam:
+      name: size
+      in: query
+      description: Количество элементов на странице
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      description: Уникальный ключ идемпотентности (UUID v4) для безопасного повтора мутирующего запроса
+      required: true
+      schema:
+        type: string
+        format: uuid
+    CorrelationIdHeader:
+      name: X-Correlation-Id
+      in: header
+      description: Сквозной идентификатор трассировки запроса между микросервисами
+      required: false
+      schema:
+        type: string
+        format: uuid
+  schemas:
+    ProblemDetail:
+      type: object
+      description: Единый формат описания ошибок (RFC 9457 / Problem Details for HTTP APIs)
+      required:
+        - type
+        - title
+        - status
+        - detail
+      properties:
+        type:
+          type: string
+          format: uri
+          example: https://api.edu-portal.ru/errors/validation-error
+        title:
+          type: string
+          example: Ошибка валидации входных данных
+        status:
+          type: integer
+          example: 400
+        detail:
+          type: string
+          example: Поле userId должно быть корректным UUID
+        instance:
+          type: string
+          example: /api/v1/access-requests
+        traceId:
+          type: string
+          format: uuid
+          example: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        errors:
+          type: array
+          description: Детализация ошибок по конкретным полям (опционально)
+          items:
+            type: object
+            required:
+              - field
+              - message
+            properties:
+              field:
+                type: string
+                example: roleId
+              message:
+                type: string
+                example: Роль не найдена или помечена как устаревшая
+    PageMeta:
+      type: object
+      required:
+        - page
+        - size
+        - totalElements
+        - totalPages
+      properties:
+        page:
+          type: integer
+          minimum: 0
+          example: 0
+        size:
+          type: integer
+          minimum: 1
+          maximum: 100
+          example: 20
+        totalElements:
+          type: integer
+          minimum: 0
+          example: 142
+        totalPages:
+          type: integer
+          minimum: 0
+          example: 8
+    DomainEventEnvelope:
+      type: object
+      description: Стандартная обёртка асинхронного доменного события в Apache Kafka
+      required:
+        - eventId
+        - eventType
+        - schemaVersion
+        - occurredAt
+        - correlationId
+        - producer
+        - payload
+      properties:
+        eventId:
+          type: string
+          format: uuid
+          example: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
+        eventType:
+          type: string
+          example: grant.provisioned
+        schemaVersion:
+          type: integer
+          example: 1
+        occurredAt:
+          type: string
+          format: date-time
+          example: 2026-11-28T10:15:30Z
+        correlationId:
+          type: string
+          format: uuid
+          example: 3a7f1c8e-92b4-4d6e-a1f0-8c5e2b9d4a11
+        producer:
+          type: string
+          example: permission-grant-service
+        payload:
+          type: object
+          additionalProperties: true
+    RequestStatus:
+      type: string
+      enum:
+        - PENDING_APPROVAL
+        - PROVISIONING
+        - PROVISIONING_RETRY_PENDING
+        - APPROVED_AND_ACTIVE
+        - REJECTED
+        - PROVISIONING_FAILED
+        - CANCELLED_USER_EXPELLED
+    CreateAccessRequest:
+      type: object
+      required:
+        - targetUserId
+        - roleId
+        - resourceScope
+        - durationDays
+        - justification
+      properties:
+        targetUserId:
+          type: string
+          format: uuid
+        roleId:
+          type: string
+          format: uuid
+        resourceScope:
+          type: string
+          example: lms:course:cs-402
+        durationDays:
+          type: integer
+          minimum: 1
+          maximum: 365
+        justification:
+          type: string
+          minLength: 10
+          maxLength: 1000
+    ApprovalDecisionRequest:
+      type: object
+      properties:
+        comment:
+          type: string
+          maxLength: 500
+    AccessRequest:
+      type: object
+      required:
+        - requestId
+        - targetUserId
+        - roleId
+        - resourceScope
+        - durationDays
+        - status
+        - createdAt
+      properties:
+        requestId:
+          type: string
+          format: uuid
+        targetUserId:
+          type: string
+          format: uuid
+        roleId:
+          type: string
+          format: uuid
+        resourceScope:
+          type: string
+        durationDays:
+          type: integer
+        status:
+          $ref: "#/components/schemas/RequestStatus"
+        failureReason:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    AccessRequestPageResponse:
+      type: object
+      required:
+        - items
+        - meta
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccessRequest"
+        meta:
+          $ref: "#/components/schemas/PageMeta"
+    AccessRequestFailedEventPayload:
+      type: object
+      description: "Полезная нагрузка события access.request.failed (топик access-requests.events, ключ: requestId)"
+      required:
+        - requestId
+        - targetUserId
+        - roleId
+        - failureCode
+        - failureDetail
+      properties:
+        requestId:
+          type: string
+          format: uuid
+        targetUserId:
+          type: string
+          format: uuid
+        roleId:
+          type: string
+          format: uuid
+        failureCode:
+          type: string
+          enum:
+            - USER_EXPELLED
+            - SOD_CONFLICT
+            - ROLE_DEPRECATED
+            - PROVISIONING_TIMEOUT
+        failureDetail:
+          type: string

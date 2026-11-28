@@ -1,0 +1,610 @@
+openapi: 3.1.0
+info:
+  title: permission-grant-service
+  version: 1.0.0
+  description: Микросервис действующих назначений прав (грантов) и высокоскоростного принятия решений о доступе (Policy Decision Point) с кэшированием в Redis и проверкой конфликтов SoD.
+servers:
+  - url: https://api.edu-portal.ru
+    description: Внешний доступ через Kong API Gateway
+  - url: http://permission-grant-service:8080
+    description: Внутренняя сеть кластера
+tags:
+  - name: public
+    description: Внешние эндпоинты просмотра и проверки действующих прав
+  - name: internal
+    description: Внутренние эндпоинты выдачи и отзыва грантов в рамках Саги
+paths:
+  /api/v1/users/{userId}/grants:
+    get:
+      tags:
+        - public
+      summary: Получить список активных и архивных прав пользователя
+      operationId: listUserGrants
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/SizeParam"
+        - name: activeOnly
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: true
+      responses:
+        "200":
+          description: Постраничный список назначенных ролей пользователя
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GrantPageResponse"
+              example:
+                items:
+                  - grantId: 88888888-8888-4888-8888-888888888888
+                    userId: 11111111-1111-4111-8111-111111111111
+                    roleId: 44444444-4444-4444-8444-444444444444
+                    roleCode: COURSE_ASSISTANT
+                    resourceScope: lms:course:cs-402
+                    status: ACTIVE
+                    grantedAt: 2026-11-28T10:05:00Z
+                    expiresAt: 2027-02-26T10:05:00Z
+                meta:
+                  page: 0
+                  size: 20
+                  totalElements: 1
+                  totalPages: 1
+        "401":
+          description: Пользователь не аутентифицирован
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/unauthorized
+                title: Пользователь не аутентифицирован
+                status: 401
+                detail: Отсутствует или недействителен JWT-токен
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "403":
+          description: Недостаточно прав для выполнения операции
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/forbidden
+                title: Недостаточно прав для выполнения операции
+                status: 403
+                detail: Текущая роль пользователя не разрешает данное действие
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "404":
+          description: Запрашиваемый ресурс не найден
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/not-found
+                title: Запрашиваемый ресурс не найден
+                status: 404
+                detail: Сущность с указанным идентификатором не существует
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "500":
+          description: Внутренняя ошибка сервера
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/internal-error
+                title: Внутренняя ошибка сервера
+                status: 500
+                detail: Непредвиденная внутренняя ошибка микросервиса
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+  /api/v1/access-check:
+    post:
+      tags:
+        - public
+      summary: Высокоскоростная проверка наличия права у пользователя (PDP endpoint для модулей портала)
+      operationId: checkUserAccess
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccessCheckRequest"
+            example:
+              userId: 11111111-1111-4111-8111-111111111111
+              resourceScope: lms:course:cs-402
+              permission: lms:assignments:grade
+      responses:
+        "200":
+          description: Результат вычисления политики доступа
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessCheckResponse"
+              example:
+                allowed: true
+                matchedGrantId: 88888888-8888-4888-8888-888888888888
+                evaluatedFromCache: true
+        "400":
+          description: Некорректные параметры запроса
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/bad-request
+                title: Некорректные параметры запроса
+                status: 400
+                detail: Некорректный формат входных параметров
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "401":
+          description: Пользователь не аутентифицирован
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/unauthorized
+                title: Пользователь не аутентифицирован
+                status: 401
+                detail: Отсутствует или недействителен JWT-токен
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "500":
+          description: Внутренняя ошибка сервера
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/internal-error
+                title: Внутренняя ошибка сервера
+                status: 500
+                detail: Непредвиденная внутренняя ошибка микросервиса
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+  /internal/v1/grants:
+    post:
+      tags:
+        - internal
+      summary: Выдать и активировать право пользователю (шаг Саги от access-request-service)
+      operationId: provisionGrant
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProvisionGrantRequest"
+            example:
+              sourceRequestId: 77777777-7777-4777-8777-777777777777
+              userId: 11111111-1111-4111-8111-111111111111
+              roleId: 44444444-4444-4444-8444-444444444444
+              roleCode: COURSE_ASSISTANT
+              resourceScope: lms:course:cs-402
+              durationDays: 90
+              incompatibleRoleCodes:
+                - STUDENT_ENROLLED_COURSE
+      responses:
+        "201":
+          description: Грант успешно создан и активирован, опубликовано событие grant.provisioned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserRoleGrant"
+        "400":
+          description: Некорректные параметры запроса
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/bad-request
+                title: Некорректные параметры запроса
+                status: 400
+                detail: Некорректный формат входных параметров
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "409":
+          description: Конфликт состояния или нарушение бизнес-ограничений
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/conflict
+                title: Конфликт состояния или нарушение бизнес-ограничений
+                status: 409
+                detail: Операция противоречит текущему состоянию сущности или правилам SoD
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "422":
+          description: Семантическая ошибка бизнес-логики
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/unprocessable-entity
+                title: Семантическая ошибка бизнес-логики
+                status: 422
+                detail: Переданные данные не прошли проверку бизнес-правил
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "500":
+          description: Внутренняя ошибка сервера
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/internal-error
+                title: Внутренняя ошибка сервера
+                status: 500
+                detail: Непредвиденная внутренняя ошибка микросервиса
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+  /internal/v1/grants/{grantId}:
+    delete:
+      tags:
+        - internal
+      summary: Принудительно или компенсирующе отозвать выданный грант
+      operationId: revokeGrant
+      parameters:
+        - name: grantId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      responses:
+        "204":
+          description: Грант отозван, кэш очищен, опубликовано событие grant.revoked
+        "404":
+          description: Запрашиваемый ресурс не найден
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/not-found
+                title: Запрашиваемый ресурс не найден
+                status: 404
+                detail: Сущность с указанным идентификатором не существует
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "409":
+          description: Конфликт состояния или нарушение бизнес-ограничений
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/conflict
+                title: Конфликт состояния или нарушение бизнес-ограничений
+                status: 409
+                detail: Операция противоречит текущему состоянию сущности или правилам SoD
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "500":
+          description: Внутренняя ошибка сервера
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/internal-error
+                title: Внутренняя ошибка сервера
+                status: 500
+                detail: Непредвиденная внутренняя ошибка микросервиса
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+components:
+  parameters:
+    PageParam:
+      name: page
+      in: query
+      description: Номер страницы (начиная с 0)
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    SizeParam:
+      name: size
+      in: query
+      description: Количество элементов на странице
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      description: Уникальный ключ идемпотентности (UUID v4) для безопасного повтора мутирующего запроса
+      required: true
+      schema:
+        type: string
+        format: uuid
+    CorrelationIdHeader:
+      name: X-Correlation-Id
+      in: header
+      description: Сквозной идентификатор трассировки запроса между микросервисами
+      required: false
+      schema:
+        type: string
+        format: uuid
+  schemas:
+    ProblemDetail:
+      type: object
+      description: Единый формат описания ошибок (RFC 9457 / Problem Details for HTTP APIs)
+      required:
+        - type
+        - title
+        - status
+        - detail
+      properties:
+        type:
+          type: string
+          format: uri
+          example: https://api.edu-portal.ru/errors/validation-error
+        title:
+          type: string
+          example: Ошибка валидации входных данных
+        status:
+          type: integer
+          example: 400
+        detail:
+          type: string
+          example: Поле userId должно быть корректным UUID
+        instance:
+          type: string
+          example: /api/v1/access-requests
+        traceId:
+          type: string
+          format: uuid
+          example: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        errors:
+          type: array
+          description: Детализация ошибок по конкретным полям (опционально)
+          items:
+            type: object
+            required:
+              - field
+              - message
+            properties:
+              field:
+                type: string
+                example: roleId
+              message:
+                type: string
+                example: Роль не найдена или помечена как устаревшая
+    PageMeta:
+      type: object
+      required:
+        - page
+        - size
+        - totalElements
+        - totalPages
+      properties:
+        page:
+          type: integer
+          minimum: 0
+          example: 0
+        size:
+          type: integer
+          minimum: 1
+          maximum: 100
+          example: 20
+        totalElements:
+          type: integer
+          minimum: 0
+          example: 142
+        totalPages:
+          type: integer
+          minimum: 0
+          example: 8
+    DomainEventEnvelope:
+      type: object
+      description: Стандартная обёртка асинхронного доменного события в Apache Kafka
+      required:
+        - eventId
+        - eventType
+        - schemaVersion
+        - occurredAt
+        - correlationId
+        - producer
+        - payload
+      properties:
+        eventId:
+          type: string
+          format: uuid
+          example: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
+        eventType:
+          type: string
+          example: grant.provisioned
+        schemaVersion:
+          type: integer
+          example: 1
+        occurredAt:
+          type: string
+          format: date-time
+          example: 2026-11-28T10:15:30Z
+        correlationId:
+          type: string
+          format: uuid
+          example: 3a7f1c8e-92b4-4d6e-a1f0-8c5e2b9d4a11
+        producer:
+          type: string
+          example: permission-grant-service
+        payload:
+          type: object
+          additionalProperties: true
+    GrantStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - EXPIRED
+        - REVOKED
+    UserRoleGrant:
+      type: object
+      required:
+        - grantId
+        - userId
+        - roleId
+        - roleCode
+        - resourceScope
+        - status
+        - grantedAt
+        - expiresAt
+      properties:
+        grantId:
+          type: string
+          format: uuid
+        sourceRequestId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        roleId:
+          type: string
+          format: uuid
+        roleCode:
+          type: string
+        resourceScope:
+          type: string
+        status:
+          $ref: "#/components/schemas/GrantStatus"
+        grantedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+    GrantPageResponse:
+      type: object
+      required:
+        - items
+        - meta
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/UserRoleGrant"
+        meta:
+          $ref: "#/components/schemas/PageMeta"
+    AccessCheckRequest:
+      type: object
+      required:
+        - userId
+        - resourceScope
+        - permission
+      properties:
+        userId:
+          type: string
+          format: uuid
+        resourceScope:
+          type: string
+        permission:
+          type: string
+    AccessCheckResponse:
+      type: object
+      required:
+        - allowed
+        - evaluatedFromCache
+      properties:
+        allowed:
+          type: boolean
+        matchedGrantId:
+          type: string
+          format: uuid
+        evaluatedFromCache:
+          type: boolean
+    ProvisionGrantRequest:
+      type: object
+      required:
+        - sourceRequestId
+        - userId
+        - roleId
+        - roleCode
+        - resourceScope
+        - durationDays
+      properties:
+        sourceRequestId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        roleId:
+          type: string
+          format: uuid
+        roleCode:
+          type: string
+        resourceScope:
+          type: string
+        durationDays:
+          type: integer
+          minimum: 1
+        incompatibleRoleCodes:
+          type: array
+          items:
+            type: string
+    GrantProvisionedEventPayload:
+      type: object
+      description: "Полезная нагрузка события grant.provisioned (топик grants.events, ключ: userId)"
+      required:
+        - grantId
+        - sourceRequestId
+        - userId
+        - roleId
+        - resourceScope
+        - expiresAt
+      properties:
+        grantId:
+          type: string
+          format: uuid
+        sourceRequestId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        roleId:
+          type: string
+          format: uuid
+        resourceScope:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+    GrantProvisioningFailedEventPayload:
+      type: object
+      description: "Полезная нагрузка события grant.provisioning.failed (топик grants.events, ключ: userId)"
+      required:
+        - sourceRequestId
+        - userId
+        - roleId
+        - reasonCode
+        - reasonDetail
+      properties:
+        sourceRequestId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        roleId:
+          type: string
+          format: uuid
+        reasonCode:
+          type: string
+          enum:
+            - SOD_CONFLICT
+            - DUPLICATE_ACTIVE_GRANT
+        reasonDetail:
+          type: string

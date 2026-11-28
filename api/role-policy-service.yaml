@@ -1,0 +1,628 @@
+openapi: 3.1.0
+info:
+  title: role-policy-service
+  version: 1.0.0
+  description: Микросервис ролевой модели (RBAC) и атрибутных правил автоназначения (ABAC). Управляет справочником защищаемых модулей образовательного портала, ролями, разрешениями и матрицами совместимости (SoD).
+servers:
+  - url: https://api.edu-portal.ru
+    description: Внешний доступ через Kong API Gateway
+  - url: http://role-policy-service:8080
+    description: Внутренняя сеть кластера
+tags:
+  - name: public
+    description: Внешние эндпоинты управления ролями и ресурсами
+  - name: internal
+    description: Внутренние эндпоинты валидации политик доступа
+paths:
+  /api/v1/roles:
+    get:
+      tags:
+        - public
+      summary: Получить список ролей образовательного портала
+      operationId: listRoles
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/SizeParam"
+        - name: activeOnly
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: true
+      responses:
+        "200":
+          description: Постраничный список ролей
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RolePageResponse"
+              example:
+                items:
+                  - roleId: 44444444-4444-4444-8444-444444444444
+                    code: COURSE_ASSISTANT
+                    name: Ассистент преподавателя курса
+                    requiresApproval: true
+                    maxDurationDays: 180
+                    permissions:
+                      - lms:course:read
+                      - lms:assignments:grade
+                    incompatibleRoleCodes:
+                      - STUDENT_ENROLLED_COURSE
+                    active: true
+                meta:
+                  page: 0
+                  size: 20
+                  totalElements: 1
+                  totalPages: 1
+        "400":
+          description: Некорректные параметры запроса
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/bad-request
+                title: Некорректные параметры запроса
+                status: 400
+                detail: Некорректный формат входных параметров
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "401":
+          description: Пользователь не аутентифицирован
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/unauthorized
+                title: Пользователь не аутентифицирован
+                status: 401
+                detail: Отсутствует или недействителен JWT-токен
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "403":
+          description: Недостаточно прав для выполнения операции
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/forbidden
+                title: Недостаточно прав для выполнения операции
+                status: 403
+                detail: Текущая роль пользователя не разрешает данное действие
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "500":
+          description: Внутренняя ошибка сервера
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/internal-error
+                title: Внутренняя ошибка сервера
+                status: 500
+                detail: Непредвиденная внутренняя ошибка микросервиса
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+    post:
+      tags:
+        - public
+      summary: Создать новую роль в каталоге политик доступа
+      operationId: createRole
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRoleRequest"
+            example:
+              code: DEAN_GRADE_AUDITOR
+              name: Аудитор экзаменационных ведомостей деканата
+              requiresApproval: true
+              maxDurationDays: 30
+              permissions:
+                - grades:sheets:read
+                - grades:audit:export
+              incompatibleRoleCodes:
+                - STUDENT
+      responses:
+        "201":
+          description: Роль успешно создана
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Role"
+        "400":
+          description: Некорректные параметры запроса
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/bad-request
+                title: Некорректные параметры запроса
+                status: 400
+                detail: Некорректный формат входных параметров
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "401":
+          description: Пользователь не аутентифицирован
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/unauthorized
+                title: Пользователь не аутентифицирован
+                status: 401
+                detail: Отсутствует или недействителен JWT-токен
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "403":
+          description: Недостаточно прав для выполнения операции
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/forbidden
+                title: Недостаточно прав для выполнения операции
+                status: 403
+                detail: Текущая роль пользователя не разрешает данное действие
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "409":
+          description: Конфликт состояния или нарушение бизнес-ограничений
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/conflict
+                title: Конфликт состояния или нарушение бизнес-ограничений
+                status: 409
+                detail: Операция противоречит текущему состоянию сущности или правилам SoD
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "500":
+          description: Внутренняя ошибка сервера
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/internal-error
+                title: Внутренняя ошибка сервера
+                status: 500
+                detail: Непредвиденная внутренняя ошибка микросервиса
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+  /internal/v1/roles/{roleId}/validation:
+    get:
+      tags:
+        - internal
+      summary: Проверить валидность роли, требования к согласованию и матрицу конфликтов SoD
+      operationId: validateRoleForGrant
+      parameters:
+        - name: roleId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: userCategory
+          in: query
+          required: true
+          schema:
+            type: string
+            example: STUDENT
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      responses:
+        "200":
+          description: Результат проверки роли и политик
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleValidationResult"
+              example:
+                roleId: 44444444-4444-4444-8444-444444444444
+                roleCode: COURSE_ASSISTANT
+                valid: true
+                requiresApproval: true
+                approverRole: HEAD_OF_DEPARTMENT
+                maxDurationDays: 180
+                incompatibleRoleCodes:
+                  - STUDENT_ENROLLED_COURSE
+        "404":
+          description: Запрашиваемый ресурс не найден
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/not-found
+                title: Запрашиваемый ресурс не найден
+                status: 404
+                detail: Сущность с указанным идентификатором не существует
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "422":
+          description: Семантическая ошибка бизнес-логики
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/unprocessable-entity
+                title: Семантическая ошибка бизнес-логики
+                status: 422
+                detail: Переданные данные не прошли проверку бизнес-правил
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "500":
+          description: Внутренняя ошибка сервера
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/internal-error
+                title: Внутренняя ошибка сервера
+                status: 500
+                detail: Непредвиденная внутренняя ошибка микросервиса
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+  /internal/v1/policies/evaluate-auto:
+    post:
+      tags:
+        - internal
+      summary: Вычислить набор базовых ролей для пользователя по атрибутам оргструктуры (ABAC)
+      operationId: evaluateAutoPolicies
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutoPolicyEvalRequest"
+            example:
+              userId: 11111111-1111-4111-8111-111111111111
+              category: STUDENT
+              orgUnitId: 22222222-2222-4222-8222-222222222222
+              courseYear: 4
+              groupCodes:
+                - КТбо4-8
+      responses:
+        "200":
+          description: Список рекомендованных базовых ролей и ресурсов
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutoPolicyEvalResponse"
+              example:
+                assignments:
+                  - roleId: 55555555-5555-4555-8555-555555555555
+                    roleCode: STUDENT_BASE
+                    resourceScope: lms:faculty:iktib
+                    ttlDays: 365
+        "400":
+          description: Некорректные параметры запроса
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/bad-request
+                title: Некорректные параметры запроса
+                status: 400
+                detail: Некорректный формат входных параметров
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        "500":
+          description: Внутренняя ошибка сервера
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: https://api.edu-portal.ru/errors/internal-error
+                title: Внутренняя ошибка сервера
+                status: 500
+                detail: Непредвиденная внутренняя ошибка микросервиса
+                traceId: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+components:
+  parameters:
+    PageParam:
+      name: page
+      in: query
+      description: Номер страницы (начиная с 0)
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    SizeParam:
+      name: size
+      in: query
+      description: Количество элементов на странице
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      description: Уникальный ключ идемпотентности (UUID v4) для безопасного повтора мутирующего запроса
+      required: true
+      schema:
+        type: string
+        format: uuid
+    CorrelationIdHeader:
+      name: X-Correlation-Id
+      in: header
+      description: Сквозной идентификатор трассировки запроса между микросервисами
+      required: false
+      schema:
+        type: string
+        format: uuid
+  schemas:
+    ProblemDetail:
+      type: object
+      description: Единый формат описания ошибок (RFC 9457 / Problem Details for HTTP APIs)
+      required:
+        - type
+        - title
+        - status
+        - detail
+      properties:
+        type:
+          type: string
+          format: uri
+          example: https://api.edu-portal.ru/errors/validation-error
+        title:
+          type: string
+          example: Ошибка валидации входных данных
+        status:
+          type: integer
+          example: 400
+        detail:
+          type: string
+          example: Поле userId должно быть корректным UUID
+        instance:
+          type: string
+          example: /api/v1/access-requests
+        traceId:
+          type: string
+          format: uuid
+          example: 7f9c2d1e-4b8a-4e11-9c3d-1a2b3c4d5e6f
+        errors:
+          type: array
+          description: Детализация ошибок по конкретным полям (опционально)
+          items:
+            type: object
+            required:
+              - field
+              - message
+            properties:
+              field:
+                type: string
+                example: roleId
+              message:
+                type: string
+                example: Роль не найдена или помечена как устаревшая
+    PageMeta:
+      type: object
+      required:
+        - page
+        - size
+        - totalElements
+        - totalPages
+      properties:
+        page:
+          type: integer
+          minimum: 0
+          example: 0
+        size:
+          type: integer
+          minimum: 1
+          maximum: 100
+          example: 20
+        totalElements:
+          type: integer
+          minimum: 0
+          example: 142
+        totalPages:
+          type: integer
+          minimum: 0
+          example: 8
+    DomainEventEnvelope:
+      type: object
+      description: Стандартная обёртка асинхронного доменного события в Apache Kafka
+      required:
+        - eventId
+        - eventType
+        - schemaVersion
+        - occurredAt
+        - correlationId
+        - producer
+        - payload
+      properties:
+        eventId:
+          type: string
+          format: uuid
+          example: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
+        eventType:
+          type: string
+          example: grant.provisioned
+        schemaVersion:
+          type: integer
+          example: 1
+        occurredAt:
+          type: string
+          format: date-time
+          example: 2026-11-28T10:15:30Z
+        correlationId:
+          type: string
+          format: uuid
+          example: 3a7f1c8e-92b4-4d6e-a1f0-8c5e2b9d4a11
+        producer:
+          type: string
+          example: permission-grant-service
+        payload:
+          type: object
+          additionalProperties: true
+    Role:
+      type: object
+      required:
+        - roleId
+        - code
+        - name
+        - requiresApproval
+        - permissions
+        - active
+      properties:
+        roleId:
+          type: string
+          format: uuid
+        code:
+          type: string
+        name:
+          type: string
+        requiresApproval:
+          type: boolean
+        maxDurationDays:
+          type: integer
+          minimum: 1
+        permissions:
+          type: array
+          items:
+            type: string
+        incompatibleRoleCodes:
+          type: array
+          items:
+            type: string
+        active:
+          type: boolean
+    RolePageResponse:
+      type: object
+      required:
+        - items
+        - meta
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Role"
+        meta:
+          $ref: "#/components/schemas/PageMeta"
+    CreateRoleRequest:
+      type: object
+      required:
+        - code
+        - name
+        - requiresApproval
+        - permissions
+      properties:
+        code:
+          type: string
+          pattern: ^[A-Z0-9_]{3,64}$
+        name:
+          type: string
+          minLength: 3
+          maxLength: 150
+        requiresApproval:
+          type: boolean
+        maxDurationDays:
+          type: integer
+          minimum: 1
+          maximum: 1825
+        permissions:
+          type: array
+          minItems: 1
+          items:
+            type: string
+        incompatibleRoleCodes:
+          type: array
+          items:
+            type: string
+    RoleValidationResult:
+      type: object
+      required:
+        - roleId
+        - roleCode
+        - valid
+        - requiresApproval
+      properties:
+        roleId:
+          type: string
+          format: uuid
+        roleCode:
+          type: string
+        valid:
+          type: boolean
+        requiresApproval:
+          type: boolean
+        approverRole:
+          type: string
+        maxDurationDays:
+          type: integer
+        incompatibleRoleCodes:
+          type: array
+          items:
+            type: string
+    AutoPolicyEvalRequest:
+      type: object
+      required:
+        - userId
+        - category
+        - orgUnitId
+      properties:
+        userId:
+          type: string
+          format: uuid
+        category:
+          type: string
+        orgUnitId:
+          type: string
+          format: uuid
+        courseYear:
+          type: integer
+        groupCodes:
+          type: array
+          items:
+            type: string
+    AutoPolicyEvalResponse:
+      type: object
+      required:
+        - assignments
+      properties:
+        assignments:
+          type: array
+          items:
+            type: object
+            required:
+              - roleId
+              - roleCode
+              - resourceScope
+              - ttlDays
+            properties:
+              roleId:
+                type: string
+                format: uuid
+              roleCode:
+                type: string
+              resourceScope:
+                type: string
+              ttlDays:
+                type: integer
+    RolePermissionsUpdatedEventPayload:
+      type: object
+      description: "Полезная нагрузка события role.permissions.updated (топик policy.events, ключ: roleId)"
+      required:
+        - roleId
+        - roleCode
+        - updatedPermissions
+      properties:
+        roleId:
+          type: string
+          format: uuid
+        roleCode:
+          type: string
+        updatedPermissions:
+          type: array
+          items:
+            type: string
