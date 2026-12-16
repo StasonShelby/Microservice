@@ -36,24 +36,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RolePageResponse"
-              example:
-                items:
-                  - roleId: 44444444-4444-4444-8444-444444444444
-                    code: COURSE_ASSISTANT
-                    name: Ассистент преподавателя курса
-                    requiresApproval: true
-                    maxDurationDays: 180
-                    permissions:
-                      - lms:course:read
-                      - lms:assignments:grade
-                    incompatibleRoleCodes:
-                      - STUDENT_ENROLLED_COURSE
-                    active: true
-                meta:
-                  page: 0
-                  size: 20
-                  totalElements: 1
-                  totalPages: 1
         "400":
           description: Некорректные параметры запроса
           content:
@@ -219,15 +201,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RoleValidationResult"
-              example:
-                roleId: 44444444-4444-4444-8444-444444444444
-                roleCode: COURSE_ASSISTANT
-                valid: true
-                requiresApproval: true
-                approverRole: HEAD_OF_DEPARTMENT
-                maxDurationDays: 180
-                incompatibleRoleCodes:
-                  - STUDENT_ENROLLED_COURSE
         "404":
           description: Запрашиваемый ресурс не найден
           content:
@@ -278,13 +251,6 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/AutoPolicyEvalRequest"
-            example:
-              userId: 11111111-1111-4111-8111-111111111111
-              category: STUDENT
-              orgUnitId: 22222222-2222-4222-8222-222222222222
-              courseYear: 4
-              groupCodes:
-                - КТбо4-8
       responses:
         "200":
           description: Список рекомендованных базовых ролей и ресурсов
@@ -292,12 +258,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AutoPolicyEvalResponse"
-              example:
-                assignments:
-                  - roleId: 55555555-5555-4555-8555-555555555555
-                    roleCode: STUDENT_BASE
-                    resourceScope: lms:faculty:iktib
-                    ttlDays: 365
         "400":
           description: Некорректные параметры запроса
           content:
@@ -609,20 +569,3 @@ components:
                 type: string
               ttlDays:
                 type: integer
-    RolePermissionsUpdatedEventPayload:
-      type: object
-      description: "Полезная нагрузка события role.permissions.updated (топик policy.events, ключ: roleId)"
-      required:
-        - roleId
-        - roleCode
-        - updatedPermissions
-      properties:
-        roleId:
-          type: string
-          format: uuid
-        roleCode:
-          type: string
-        updatedPermissions:
-          type: array
-          items:
-            type: string

@@ -1,0 +1,291 @@
+services:
+  # =========================================================================
+  # API Gateway (Kong 3.8 DB-less) — Единая точка входа для клиентов
+  # =========================================================================
+  kong:
+    image: kong:3.8
+    container_name: edu-kong-gateway
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /kong/declarative/kong.yml
+      KONG_ROUTER_FLAVOR: traditional_compatible
+      KONG_PROXY_ACCESS_LOG: /dev/stdout
+      KONG_ADMIN_ACCESS_LOG: /dev/stdout
+      KONG_PROXY_ERROR_LOG: /dev/stderr
+      KONG_ADMIN_ERROR_LOG: /dev/stderr
+      KONG_PROXY_LISTEN: 0.0.0.0:8000
+      KONG_ADMIN_LISTEN: 0.0.0.0:8001
+    volumes:
+      - ./infra/kong/kong.yml:/kong/declarative/kong.yml:ro
+    ports:
+      - "8000:8000"   # Единственный публичный API порт для клиентов
+      - "8001:8001"   # Kong Admin API (для демонстрации конфигурации на защите)
+    depends_on:
+      identity-directory-service:
+        condition: service_healthy
+      role-policy-service:
+        condition: service_healthy
+      access-request-service:
+        condition: service_healthy
+      permission-grant-service:
+        condition: service_healthy
+      audit-notification-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "kong", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - edu-net
+
+  # =========================================================================
+  # Инфраструктура данных и событий
+  # =========================================================================
+  postgres:
+    image: postgres:16-alpine
+    container_name: edu-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-edu_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-edu_pass}
+      POSTGRES_DB: postgres
+    volumes:
+      - ./infra/postgres/init-dbs.sql:/docker-entrypoint-initdb.d/init-dbs.sql:ro
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-edu_user} -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    networks:
+      - edu-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: edu-redis
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - edu-net
+
+  mongodb:
+    image: mongo:7
+    container_name: edu-mongodb
+    environment:
+      MONGO_INITDB_DATABASE: audit_notifications_db
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    networks:
+      - edu-net
+
+  kafka-broker:
+    image: apache/kafka:3.8.0
+    container_name: edu-kafka-broker
+    hostname: kafka-broker
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-broker:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-broker:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      CLUSTER_ID: 4L6g3nShT-eMCtK--X86sw
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 15
+    networks:
+      - edu-net
+
+  kafka-init:
+    image: apache/kafka:3.8.0
+    container_name: edu-kafka-init
+    depends_on:
+      kafka-broker:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        for topic in identity.events policy.events access-requests.events grants.events; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-broker:9092 --create --if-not-exists --topic "$$topic" --partitions 3 --replication-factor 1
+        done
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-broker:9092 --list
+    networks:
+      - edu-net
+
+  # =========================================================================
+  # Мок внешней системы: SMTP / Push-шлюз ВУЗа (WireMock)
+  # =========================================================================
+  wiremock-smtp:
+    image: wiremock/wiremock:3.9.1
+    container_name: edu-wiremock-smtp
+    volumes:
+      - ./mocks/wiremock/mappings:/home/wiremock/mappings:ro
+    ports:
+      - "8089:8080"   # Просмотр истории отправленных уведомлений (/__admin/requests)
+    networks:
+      - edu-net
+
+  # =========================================================================
+  # 5 бизнес-микросервисов (НЕ публикуют порты наружу — доступ только через Kong!)
+  # =========================================================================
+  identity-directory-service:
+    build:
+      context: ./services
+      dockerfile: identity-directory-service/Dockerfile
+    container_name: edu-identity-directory-service
+    environment:
+      SERVICE_NAME: identity-directory-service
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-edu_user}:${POSTGRES_PASSWORD:-edu_pass}@postgres:5432/identity_db
+      KAFKA_BOOTSTRAP_SERVERS: kafka-broker:9092
+      JWT_SECRET: ${JWT_SECRET:-edu-portal-super-secret-jwt-key-2026-32bytes}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - edu-net
+
+  role-policy-service:
+    build:
+      context: ./services
+      dockerfile: role-policy-service/Dockerfile
+    container_name: edu-role-policy-service
+    environment:
+      SERVICE_NAME: role-policy-service
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-edu_user}:${POSTGRES_PASSWORD:-edu_pass}@postgres:5432/policy_db
+      REDIS_URL: redis://redis:6379/1
+      KAFKA_BOOTSTRAP_SERVERS: kafka-broker:9092
+      JWT_SECRET: ${JWT_SECRET:-edu-portal-super-secret-jwt-key-2026-32bytes}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - edu-net
+
+  permission-grant-service:
+    build:
+      context: ./services
+      dockerfile: permission-grant-service/Dockerfile
+    container_name: edu-permission-grant-service
+    environment:
+      SERVICE_NAME: permission-grant-service
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-edu_user}:${POSTGRES_PASSWORD:-edu_pass}@postgres:5432/grants_db
+      REDIS_URL: redis://redis:6379/0
+      KAFKA_BOOTSTRAP_SERVERS: kafka-broker:9092
+      ROLE_POLICY_URL: http://role-policy-service:8080
+      IDENTITY_DIRECTORY_URL: http://identity-directory-service:8080
+      JWT_SECRET: ${JWT_SECRET:-edu-portal-super-secret-jwt-key-2026-32bytes}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - edu-net
+
+  access-request-service:
+    build:
+      context: ./services
+      dockerfile: access-request-service/Dockerfile
+    container_name: edu-access-request-service
+    environment:
+      SERVICE_NAME: access-request-service
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-edu_user}:${POSTGRES_PASSWORD:-edu_pass}@postgres:5432/requests_db
+      KAFKA_BOOTSTRAP_SERVERS: kafka-broker:9092
+      IDENTITY_DIRECTORY_URL: http://identity-directory-service:8080
+      ROLE_POLICY_URL: http://role-policy-service:8080
+      PERMISSION_GRANT_URL: http://permission-grant-service:8080
+      JWT_SECRET: ${JWT_SECRET:-edu-portal-super-secret-jwt-key-2026-32bytes}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      identity-directory-service:
+        condition: service_healthy
+      role-policy-service:
+        condition: service_healthy
+      permission-grant-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - edu-net
+
+  audit-notification-service:
+    build:
+      context: ./services
+      dockerfile: audit-notification-service/Dockerfile
+    container_name: edu-audit-notification-service
+    environment:
+      SERVICE_NAME: audit-notification-service
+      MONGO_URL: mongodb://mongodb:27017
+      MONGO_DB: audit_notifications_db
+      KAFKA_BOOTSTRAP_SERVERS: kafka-broker:9092
+      SMTP_GATEWAY_URL: http://wiremock-smtp:8080
+      JWT_SECRET: ${JWT_SECRET:-edu-portal-super-secret-jwt-key-2026-32bytes}
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      wiremock-smtp:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - edu-net
+
+volumes:
+  pg_data:
+  mongo_data:
+
+networks:
+  edu-net:
+    driver: bridge

@@ -42,21 +42,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/GrantPageResponse"
-              example:
-                items:
-                  - grantId: 88888888-8888-4888-8888-888888888888
-                    userId: 11111111-1111-4111-8111-111111111111
-                    roleId: 44444444-4444-4444-8444-444444444444
-                    roleCode: COURSE_ASSISTANT
-                    resourceScope: lms:course:cs-402
-                    status: ACTIVE
-                    grantedAt: 2026-11-28T10:05:00Z
-                    expiresAt: 2027-02-26T10:05:00Z
-                meta:
-                  page: 0
-                  size: 20
-                  totalElements: 1
-                  totalPages: 1
         "401":
           description: Пользователь не аутентифицирован
           content:
@@ -128,10 +113,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AccessCheckResponse"
-              example:
-                allowed: true
-                matchedGrantId: 88888888-8888-4888-8888-888888888888
-                evaluatedFromCache: true
         "400":
           description: Некорректные параметры запроса
           content:
@@ -183,15 +164,6 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/ProvisionGrantRequest"
-            example:
-              sourceRequestId: 77777777-7777-4777-8777-777777777777
-              userId: 11111111-1111-4111-8111-111111111111
-              roleId: 44444444-4444-4444-8444-444444444444
-              roleCode: COURSE_ASSISTANT
-              resourceScope: lms:course:cs-402
-              durationDays: 90
-              incompatibleRoleCodes:
-                - STUDENT_ENROLLED_COURSE
       responses:
         "201":
           description: Грант успешно создан и активирован, опубликовано событие grant.provisioned
@@ -554,57 +526,3 @@ components:
           type: array
           items:
             type: string
-    GrantProvisionedEventPayload:
-      type: object
-      description: "Полезная нагрузка события grant.provisioned (топик grants.events, ключ: userId)"
-      required:
-        - grantId
-        - sourceRequestId
-        - userId
-        - roleId
-        - resourceScope
-        - expiresAt
-      properties:
-        grantId:
-          type: string
-          format: uuid
-        sourceRequestId:
-          type: string
-          format: uuid
-        userId:
-          type: string
-          format: uuid
-        roleId:
-          type: string
-          format: uuid
-        resourceScope:
-          type: string
-        expiresAt:
-          type: string
-          format: date-time
-    GrantProvisioningFailedEventPayload:
-      type: object
-      description: "Полезная нагрузка события grant.provisioning.failed (топик grants.events, ключ: userId)"
-      required:
-        - sourceRequestId
-        - userId
-        - roleId
-        - reasonCode
-        - reasonDetail
-      properties:
-        sourceRequestId:
-          type: string
-          format: uuid
-        userId:
-          type: string
-          format: uuid
-        roleId:
-          type: string
-          format: uuid
-        reasonCode:
-          type: string
-          enum:
-            - SOD_CONFLICT
-            - DUPLICATE_ACTIVE_GRANT
-        reasonDetail:
-          type: string

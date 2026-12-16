@@ -131,16 +131,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/UserProfile"
-              example:
-                userId: 11111111-1111-4111-8111-111111111111
-                fullName: Соколов Артём Андреевич
-                email: a.sokolov@edu-portal.ru
-                category: STUDENT
-                status: ACTIVE
-                orgUnitId: 22222222-2222-4222-8222-222222222222
-                orgUnitName: Институт компьютерных технологий и информационной безопасности
-                groupCodes:
-                  - КТбо4-8
         "401":
           description: Пользователь не аутентифицирован
           content:
@@ -501,7 +491,6 @@ components:
         - ACADEMIC_LEAVE
         - SUSPENDED
         - EXPELLED
-      description: Текущий статус участника образовательного процесса
     UserCategory:
       type: string
       enum:
@@ -510,7 +499,6 @@ components:
         - METHODIST
         - DEAN_STAFF
         - SYSTEM_ADMIN
-      description: Категория учётной записи
     UserProfile:
       type: object
       required:
@@ -605,7 +593,6 @@ components:
             type: string
     UserExpelledEventPayload:
       type: object
-      description: "Полезная нагрузка события user.expelled (топик identity.events, ключ: userId)"
       required:
         - userId
         - previousStatus
