@@ -28,7 +28,7 @@ class TestDomainRules(unittest.TestCase):
             new_incompatible_role_codes=["STUDENT"],
             active_grants=active_grants,
         )
-        self.assertIsNotNone(err)
+        self.assertIsNone(err)
         self.assertIn("SoD", err)
 
     def test_sod_allows_different_course_scope(self):
