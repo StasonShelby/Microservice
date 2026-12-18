@@ -52,3 +52,71 @@ PYTHONPATH=services python -m unittest discover -s services/tests -p "test_domai
 pip install -r requirements-dev.txt
 pytest -v
 ```
+## CI/CD пайплайн (Лабораторная работа №5)
+
+[![Edu Access Platform CI/CD](https://github.com/StasonShelby/Microservice/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/StasonShelby/Microservice/actions/workflows/ci-cd.yml)
+
+* **Платформа:** GitHub Actions + GitHub Container Registry (`ghcr.io`)
+* **Ссылка на работающий пайплайн:** [GitHub Actions — Edu Access Platform CI/CD](https://github.com/StasonShelby/Microservice/actions/workflows/ci-cd.yml)
+* **Подробная документация и скриншоты прогонов:** [`docs/cicd.md`](docs/cicd.md)
+
+### Что делает пайплайн на каждом этапе
+
+1. **`lint-contracts`** — валидирует все OpenAPI 3.x и AsyncAPI спецификации (`api/*.yaml`), декларативную конфигурацию Kong (`infra/kong/kong.yml`) и `docker-compose.yml`.
+2. **`build-services` (матрица по всем 5 микросервисам)** — устанавливает зависимости Python с кэшированием `pip` и проверяет сборку/компиляцию исходного кода каждого сервиса.
+3. **`unit-tests`** — запускает доменные unit-тесты (`services/tests/test_domain_unit.py`: SoD, ABAC, Сага, идемпотентность, JWT) и аудит зависимостей (`pip-audit`). При падении хотя бы одного теста сборка и публикация образов блокируются.
+4. **`package-and-publish` (CD, матрица по всем 5 микросервисам)** — собирает Docker-образы через Buildx с кэшированием слоёв (`type=gha`) и при `push` в `main` публикует их в `ghcr.io/stasonshelby/microservice/<service>` с использованием защищённого `GITHUB_TOKEN`.
+5. **`deploy-staging-e2e` (CD Staging)** — разворачивает полный стенд в Docker Compose прямо на раннере и прогоняет сквозные E2E-сценарии (`scripts/run_e2e_demo.py`).
+
+### Как проверить работу пайплайна
+
+* **В GitHub:** откройте вкладку **Actions → Edu Access Platform CI/CD** (можно запустить вручную кнопкой **Run workflow** или сделать `push` / создать Pull Request в `main`).
+* **Локально:**
+  ```bash
+  # 1. Валидация Docker Compose и компиляция кода
+  docker compose config -q
+  python -m compileall -q services/shared services/*/app
+
+  # 2. Запуск unit-тестов (Windows PowerShell)
+  $env:PYTHONPATH="services"
+  python -m unittest discover -s services/tests -p "test_domain_unit.py" -v
+
+  # 3. Развёртывание стенда и E2E-прогон
+  docker compose down -v
+  docker compose up -d --build
+  python scripts/run_e2e_demo.py
+  ```
+## CI/CD пайплайн (Лабораторная работа №5)
+
+[![Edu Access Platform CI/CD](https://github.com/StasonShelby/Microservice/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/StasonShelby/Microservice/actions/workflows/ci-cd.yml)
+
+* **Платформа:** GitHub Actions + GitHub Container Registry (`ghcr.io`)
+* **Ссылка на работающий пайплайн:** [GitHub Actions — Edu Access Platform CI/CD](https://github.com/StasonShelby/Microservice/actions/workflows/ci-cd.yml)
+* **Подробная документация и скриншоты прогонов:** [`docs/cicd.md`](docs/cicd.md)
+
+### Что делает пайплайн на каждом этапе
+
+1. **`lint-contracts`** — валидирует все OpenAPI 3.x и AsyncAPI спецификации (`api/*.yaml`), декларативную конфигурацию Kong (`infra/kong/kong.yml`) и `docker-compose.yml`.
+2. **`build-services` (матрица по всем 5 микросервисам)** — устанавливает зависимости Python с кэшированием `pip` и проверяет сборку/компиляцию исходного кода каждого сервиса.
+3. **`unit-tests`** — запускает доменные unit-тесты (`services/tests/test_domain_unit.py`: SoD, ABAC, Сага, идемпотентность, JWT) и аудит зависимостей (`pip-audit`). При падении хотя бы одного теста сборка и публикация образов блокируются.
+4. **`package-and-publish` (CD, матрица по всем 5 микросервисам)** — собирает Docker-образы через Buildx с кэшированием слоёв (`type=gha`) и при `push` в `main` публикует их в `ghcr.io/stasonshelby/microservice/<service>` с использованием защищённого `GITHUB_TOKEN`.
+5. **`deploy-staging-e2e` (CD Staging)** — разворачивает полный стенд в Docker Compose прямо на раннере и прогоняет сквозные E2E-сценарии (`scripts/run_e2e_demo.py`).
+
+### Как проверить работу пайплайна
+
+* **В GitHub:** откройте вкладку **Actions → Edu Access Platform CI/CD** (можно запустить вручную кнопкой **Run workflow** или сделать `push` / создать Pull Request в `main`).
+* **Локально:**
+  ```bash
+  # 1. Валидация Docker Compose и компиляция кода
+  docker compose config -q
+  python -m compileall -q services/shared services/*/app
+
+  # 2. Запуск unit-тестов (Windows PowerShell)
+  $env:PYTHONPATH="services"
+  python -m unittest discover -s services/tests -p "test_domain_unit.py" -v
+
+  # 3. Развёртывание стенда и E2E-прогон
+  docker compose down -v
+  docker compose up -d --build
+  python scripts/run_e2e_demo.py
+  ```
